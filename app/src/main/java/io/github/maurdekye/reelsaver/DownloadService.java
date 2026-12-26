@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Log;
@@ -25,13 +26,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Downloads one reel at a time and saves it to Movies/Reel Saver in the gallery. */
+/** Downloads one shared post at a time. */
 public class DownloadService extends Service {
 
     private static final String TAG = "ReelSaver";
@@ -92,6 +94,11 @@ public class DownloadService extends Service {
     private void download(String sharedText) {
         try {
             status("Reading the shared link…");
+            String reddit = Reddit.sharedLink(sharedText);
+            if (reddit != null) {
+                saveReddit(Reddit.videoId(URI.create(reddit)));
+                return;
+            }
             ReelExtractor.ReelRef ref = ReelExtractor.parseSharedText(sharedText);
             Log.i(TAG, "Reel " + ref.type + "/" + ref.code);
 
@@ -110,13 +117,7 @@ public class DownloadService extends Service {
                 } else {
                     saved.add(saveFile(media.videoUrl, folder, "reel_" + ref.code, false));
                 }
-                ContentValues publish = new ContentValues();
-                publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                for (Uri uri : saved) {
-                    if (getContentResolver().update(uri, publish, null, null) != 1) {
-                        throw new IOException("Couldn't publish the downloaded media.");
-                    }
-                }
+                for (Uri uri : saved) publish(uri);
             } catch (Exception e) {
                 for (Uri uri : saved) getContentResolver().delete(uri, null, null);
                 throw e;
@@ -135,6 +136,50 @@ public class DownloadService extends Service {
         } catch (Exception e) {
             Log.e(TAG, "Unexpected failure", e);
             fail("Download failed: " + e.getMessage());
+        }
+    }
+
+    private void saveReddit(String id) throws IOException {
+        if (id == null) throw new IOException("Open the original Reddit video post.");
+        status("Finding Reddit video tracks...");
+        Reddit.Tracks tracks = Reddit.resolve(id);
+        String folder = "Movies/Reel Saver";
+        Uri uri = createPending(folder, "reddit_" + id + ".mp4", "video/mp4", false);
+        try {
+            try (ParcelFileDescriptor output = getContentResolver().openFileDescriptor(uri, "rw")) {
+                if (output == null) throw new IOException("Couldn't open the MP4 for writing.");
+                RedditMuxer.save(tracks, getCacheDir(), output.getFileDescriptor(), this::status);
+            }
+            publish(uri);
+        } catch (IOException | RuntimeException e) {
+            getContentResolver().delete(uri, null, null);
+            throw e;
+        }
+        String name = displayName(uri);
+        String message = "Saved " + name + " to " + folder + ".";
+        status(message);
+        toast(message);
+        notifySaved(uri, name, false, folder);
+    }
+
+    private Uri createPending(String folder, String name, String mime, boolean photo) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri collection = photo ? MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Uri uri = getContentResolver().insert(collection, values);
+        if (uri == null) throw new IOException("Couldn't create the media file.");
+        return uri;
+    }
+
+    private void publish(Uri uri) throws IOException {
+        ContentValues publish = new ContentValues();
+        publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        if (getContentResolver().update(uri, publish, null, null) != 1) {
+            throw new IOException("Couldn't publish the downloaded media.");
         }
     }
 
@@ -175,15 +220,7 @@ public class DownloadService extends Service {
                 }
             }
             ContentResolver resolver = getContentResolver();
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, stem + ext);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
-            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            Uri uri = resolver.insert(
-                    photo ? MediaStore.Downloads.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-                    values);
-            if (uri == null) throw new IOException("Couldn't create the media file.");
+            Uri uri = createPending(folder, stem + ext, mime, photo);
 
             boolean checkedHeader = false;
             long copied = 0;
@@ -235,7 +272,7 @@ public class DownloadService extends Service {
                 return cursor.getString(0);
             }
         }
-        return "the reel";
+        return "the video";
     }
 
     private void status(String message) {
@@ -274,7 +311,7 @@ public class DownloadService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle(photos ? "Photos saved" : "Reel saved")
+                .setContentTitle(photos ? "Photos saved" : "Video saved")
                 .setContentText(name + " in " + folder)
                 .setContentIntent(pending)
                 .setAutoCancel(true)

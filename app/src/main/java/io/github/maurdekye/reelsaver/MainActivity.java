@@ -16,11 +16,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
+import java.net.URI;
+
 /**
- * One simple screen: share a reel to Reel Saver from Instagram, or paste a link here.
+ * One simple screen: share an Instagram or Reddit link, or paste a link here.
  */
 public class MainActivity extends Activity {
 
+    private RedditPage redditPage;
     private EditText linkInput;
     private TextView statusText;
     private final StatusBus.Listener statusListener = message -> {
@@ -32,7 +36,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         buildUi();
         requestNotificationPermission();
-        handleIntent(getIntent());
+        if (savedInstanceState == null) handleIntent(getIntent());
     }
 
     @Override
@@ -61,21 +65,21 @@ public class MainActivity extends Activity {
         layout.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("Save an Instagram post");
+        title.setText("Save a video or photo");
         title.setTextSize(22);
         title.setTypeface(null, Typeface.BOLD);
         layout.addView(title);
 
         TextView instructions = new TextView(this);
         instructions.setText(
-                "In Instagram, open a photo post or reel, tap Share, and pick Reel Saver. "
-                        + "Photos are grouped by post in Download/Reel Saver. Reels save to Movies/Reel Saver.\n\n"
-                        + "Or paste an Instagram link here:");
+                "Share a Reddit video or Instagram post from your browser or app to Reel Saver. "
+                        + "Photos are grouped by post in Download/Reel Saver. Videos save to Movies/Reel Saver.\n\n"
+                        + "Or paste a link here.");
         instructions.setPadding(0, dp(12), 0, dp(12));
         layout.addView(instructions);
 
         linkInput = new EditText(this);
-        linkInput.setHint("https://www.instagram.com/reel/…");
+        linkInput.setHint("Reddit or Instagram link");
         linkInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         linkInput.setMaxLines(3);
         layout.addView(linkInput, new LinearLayout.LayoutParams(
@@ -90,7 +94,7 @@ public class MainActivity extends Activity {
         download.setOnClickListener(v -> {
             String text = linkInput.getText().toString().trim();
             if (text.isEmpty()) {
-                Toast.makeText(this, "Paste an Instagram link first.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Paste a link first.", Toast.LENGTH_SHORT).show();
                 return;
             }
             startDownload(text);
@@ -101,8 +105,8 @@ public class MainActivity extends Activity {
         layout.addView(statusText);
 
         TextView note = new TextView(this);
-        note.setText("Posts from private accounts can't be saved without logging in, "
-                + "and Reel Saver never asks for your Instagram password.");
+        note.setText("Only public posts are supported. "
+                + "Reddit videos must be hosted on Reddit.");
         note.setPadding(0, dp(24), 0, 0);
         note.setTextSize(13);
         layout.addView(note);
@@ -126,8 +130,24 @@ public class MainActivity extends Activity {
     }
 
     private void startDownload(String text) {
-        statusText.setText("Starting…");
-        DownloadService.start(this, text);
+        if (redditPage != null) redditPage.dismiss();
+        try {
+            String link = Reddit.sharedLink(text);
+            if (link != null && Reddit.isPost(URI.create(link))) {
+                redditPage = new RedditPage(this, link, url -> DownloadService.start(this, url));
+                return;
+            }
+            statusText.setText("Starting...");
+            DownloadService.start(this, link == null ? text : link);
+        } catch (IOException | IllegalArgumentException e) {
+            StatusBus.post("Share a public Reddit video post or Instagram link.");
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (redditPage != null) redditPage.dismiss();
+        super.onDestroy();
     }
 
     private void requestNotificationPermission() {

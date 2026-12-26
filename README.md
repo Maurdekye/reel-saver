@@ -1,8 +1,8 @@
 # Reel Saver
 
-Share a public Instagram photo post, carousel, or reel to **Reel Saver**.
+Share a public Reddit video or an Instagram photo, carousel, or reel to **Reel Saver**.
 Photos are numbered in slide order in **Download/Reel Saver/&lt;post-code&gt;/**.
-Reels are saved to **Movies/Reel Saver** in the gallery.
+Videos are saved to **Movies/Reel Saver** in the gallery.
 
 - No Instagram login. Reel Saver never asks for your password or cookies.
 - Because of that, posts from private accounts can't be saved. The app says so plainly
@@ -18,6 +18,12 @@ Every release is signed with the same key, so a new version installs over the ol
 
 ## Use it
 
+**From the Reddit website:** open a public Reddit-hosted video in your browser, tap
+**Share**, and choose **Reel Saver**. Leave the post open while it loads in the app.
+If Reddit asks you to verify that you are human, complete the check and tap **Check post**.
+You can cancel at any time while the page is open. Login-only posts and videos
+hosted on other sites are unsupported.
+
 **From Instagram:** open a post or reel, tap the share (paper plane) button, tap **Share** if
 Instagram shows its own share screen first, and pick **Reel Saver**. You'll get a
 notification when the download is complete.
@@ -25,6 +31,12 @@ notification when the download is complete.
 **From the app:** open Reel Saver, paste a post or reel link, and tap **Download**.
 
 ## How it works
+
+Reddit post links open in a signed-out WebView. Its cookies are cleared when you
+leave the page. Direct v.redd.it links skip this step. Reel Saver reads the DASH
+playlist, selects the highest resolution MP4 video and highest bitrate MP4 audio
+when available, and combines the tracks on the phone without re-encoding.
+Temporary tracks use app cache space during the download.
 
 Instagram serves link-preview crawlers a public page for each public reel that contains
 the direct video file. Reel Saver asks for that page (the embed page first, then the
